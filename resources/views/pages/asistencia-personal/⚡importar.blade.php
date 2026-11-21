@@ -30,9 +30,9 @@ new #[Title('Cargar reporte del biométrico')] class extends Component {
         abort_unless(auth()->user()->can('asistencia.gestionar'), 403);
 
         $this->validate(
-            ['archivo' => 'required|file|extensions:xls,xlsx|max:10240'],
+            ['archivo' => 'required|file|extensions:xls,xlsx,dat,txt|max:10240'],
             [
-                'archivo.extensions' => __('El archivo debe ser el reporte del biométrico en formato .xls o .xlsx.'),
+                'archivo.extensions' => __('El archivo debe ser el .dat (attlog) del reloj o el reporte en Excel (.xls / .xlsx).'),
                 'archivo.max' => __('El archivo no puede pesar más de 10 MB.'),
             ]
         );
@@ -44,7 +44,7 @@ new #[Title('Cargar reporte del biométrico')] class extends Component {
     {
         abort_unless(auth()->user()->can('asistencia.gestionar'), 403);
 
-        $this->validate(['archivo' => 'required|file|extensions:xls,xlsx|max:10240']);
+        $this->validate(['archivo' => 'required|file|extensions:xls,xlsx,dat,txt|max:10240']);
 
         $this->resultado = app(ImportadorBiometrico::class)->importar(
             $this->archivo->getRealPath(),
@@ -154,9 +154,9 @@ new #[Title('Cargar reporte del biométrico')] class extends Component {
         @endif
 
         <div class="bg-white dark:bg-zinc-900 rounded-xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6 mb-6">
-            <h2 class="text-base font-semibold text-zinc-900 dark:text-white mb-2">{{ __('1. Exporta el reporte desde el biométrico') }}</h2>
+            <h2 class="text-base font-semibold text-zinc-900 dark:text-white mb-2">{{ __('1. Descarga las marcaciones del reloj') }}</h2>
             <p class="text-sm text-zinc-500 dark:text-zinc-400 mb-4">
-                {{ __('Usa el archivo Excel "Reporte de Asistencia" (.xls o .xlsx) tal como lo entrega el software del reloj, sin modificarlo.') }}
+                {{ __('Sirve el archivo .dat de marcaciones (attlog) que se descarga del reloj por USB, o el Excel "Reporte de Asistencia" (.xls / .xlsx). Súbelo tal como lo entrega el reloj, sin modificarlo.') }}
                 {{ __('El ID de cada persona en el reloj debe ser el mismo ID que tiene en el sistema (columna ID en Personal): es el mismo código que usa la API.') }}
             </p>
 
@@ -177,7 +177,7 @@ new #[Title('Cargar reporte del biométrico')] class extends Component {
             </div>
 
             <h2 class="text-base font-semibold text-zinc-900 dark:text-white mb-3">{{ __('3. Sube el archivo') }}</h2>
-            <input type="file" wire:model="archivo" accept=".xls,.xlsx"
+            <input type="file" wire:model="archivo" accept=".dat,.txt,.xls,.xlsx"
                    class="block w-full text-sm text-zinc-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-zinc-100 dark:file:bg-zinc-800 file:text-zinc-700 dark:file:text-zinc-300 hover:file:bg-zinc-200 dark:hover:file:bg-zinc-700">
             @error('archivo') <p class="mt-2 text-xs text-red-500">{{ $message }}</p> @enderror
             <p wire:loading wire:target="archivo" class="mt-2 text-xs text-emerald-600">{{ __('Leyendo archivo...') }}</p>

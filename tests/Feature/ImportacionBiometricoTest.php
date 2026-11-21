@@ -248,3 +248,68 @@ test('solo quien puede gestionar asistencia accede a la carga', function () {
 
     $this->actingAs($consulta)->get(route('asistencia-personal.importar'))->assertForbidden();
 });
+
+function archivoAttlog(string $contenido): string
+{
+    $ruta = tempnam(sys_get_temp_dir(), 'att').'.dat';
+    file_put_contents($ruta, $contenido);
+
+    return $ruta;
+}
+
+test('importa el archivo .dat (attlog) del reloj con marcas duplicadas y varias personas', function () {
+    $p = docenteLunesAViernes();
+    $otro = docenteLunesAViernes();
+
+    $ruta = archivoAttlog(implode("\r\n", [
+        sprintf('%14d', $p->id)."\t2026-05-04 07:25:10\t1\t255\t15\t0",
+        sprintf('%14d', $p->id)."\t2026-05-04 07:25:40\t1\t255\t15\t0",
+        sprintf('%14d', $p->id)."\t2026-05-04 15:31:02\t1\t255\t1\t0",
+        sprintf('%14d', $otro->id)."\t2026-05-05 07:45:00\t1\t255\t15\t0",
+        sprintf('%14d', 9999)."\t2026-05-05 07:45:00\t1\t255\t15\t0",
+        'línea basura',
+    ])."\r\n");
+
+    $analisis = app(ImportadorBiometrico::class)->analizar($ruta);
+    expect($analisis['error'])->toBeNull()
+        ->and($analisis['periodo'])->toBe('2026-05-04 ~ 2026-05-05')
+        ->and($analisis['personas'])->toBe(3)
+        ->and($analisis['encontradas'])->toBe(2)
+        ->and($analisis['desconocidos'])->toBe([9999]);
+
+    $r = app(ImportadorBiometrico::class)->importar($ruta);
+
+    expect($r['registrados'])->toBe(2)->and($r['sin_personal'])->toBe(1);
+
+    $lunes = Asistencia_personals::where('personal_id', $p->id)->first();
+    expect($lunes->hora_entrada_maniana)->toBe('07:25:00')
+        ->and($lunes->estado_entrada)->toBe('presente')
+        ->and($lunes->hora_salida_tarde)->toBe('15:31:00')
+        ->and($lunes->estado_salida)->toBe('normal');
+    expect(Asistencia_personals::where('personal_id', $otro->id)->first()->estado_entrada)->toBe('tarde');
+});
+
+test('un .dat sin marcaciones reconocibles se rechaza con un mensaje claro', function () {
+    $analisis = app(ImportadorBiometrico::class)->analizar(archivoAttlog("nada que ver\n"));
+
+    expect($analisis['error'])->toContain('.dat');
+});
+
+test('la pagina acepta el archivo .dat del reloj', function () {
+    $p = docenteLunesAViernes();
+    $registrador = User::factory()->create();
+    $registrador->assignRole('Registrador');
+
+    $archivo = UploadedFile::fake()->createWithContent(
+        'UFS_attlog.dat',
+        sprintf('%14d', $p->id)."\t2026-05-04 07:25:10\t1\t255\t15\t0\r\n"
+    );
+
+    Livewire::actingAs($registrador)
+        ->test('pages::asistencia-personal.importar')
+        ->set('archivo', $archivo)
+        ->assertHasNoErrors()
+        ->assertSet('vista.personas', 1)
+        ->call('importar')
+        ->assertSet('resultado.registrados', 1);
+});

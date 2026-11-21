@@ -70,8 +70,7 @@ new #[Title('Personal')] class extends Component {
             }))
             ->when($this->tipo, fn ($q) => $q->where('tipo_personal', $this->tipo))
             ->when($this->activo !== '', fn ($q) => $q->where('activo', (bool) $this->activo))
-            ->orderBy('apellido_paterno')
-            ->orderBy('nombres')
+            ->orderBy('id')
             ->paginate(15);
     }
 

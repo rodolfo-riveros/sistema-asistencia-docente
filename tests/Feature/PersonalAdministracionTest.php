@@ -111,3 +111,16 @@ test('la descarga masiva de asistencia exige el permiso de reportes', function (
         ->get(route('reporte-asistencia-personal.exportar', ['fecha_inicio' => '2026-11-09', 'fecha_fin' => '2026-11-13']))
         ->assertForbidden();
 });
+
+test('la tabla de personal se lista ordenada por id', function () {
+    $c = Personal_ies::factory()->create(['apellido_paterno' => 'Zeta']);
+    $a = Personal_ies::factory()->create(['apellido_paterno' => 'Alfa']);
+    $b = Personal_ies::factory()->create(['apellido_paterno' => 'Beta']);
+
+    $ids = Livewire::actingAs(usuarioConRol('Administrador'))
+        ->test('pages::personal.index')
+        ->get('personal')
+        ->pluck('id')->all();
+
+    expect($ids)->toBe([$c->id, $a->id, $b->id]);
+});

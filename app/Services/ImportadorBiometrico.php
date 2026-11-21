@@ -9,10 +9,11 @@ use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 /**
- * Carga el "Reporte de Asistencia" que exporta el reloj biométrico (.xls / .xlsx) cuando
- * la API en línea no pudo recibir las marcaciones.
+ * Carga las marcaciones del reloj biométrico cuando la API en línea no pudo recibirlas. Acepta:
+ *  - El archivo de texto del reloj (.dat / "attlog"): una marcación por línea (ID, fecha y hora).
+ *  - El "Reporte de Asistencia" en Excel (.xls / .xlsx).
  *
- * Formato del reporte:
+ * Formato del reporte Excel:
  *  - Hoja "Reporte de Asistencia".
  *  - Celda C3: "2026-05-01 ~ 2026-05-29" (período).
  *  - Fila 4: número de día de cada columna.
@@ -42,7 +43,7 @@ class ImportadorBiometrico
         } catch (\Throwable $e) {
             report($e);
 
-            return ['error' => 'No se pudo leer el archivo. Verifica que sea el reporte original del biométrico (.xls o .xlsx).'];
+            return ['error' => 'No se pudo leer el archivo. Verifica que sea el archivo original del reloj (.dat) o el reporte en Excel (.xls / .xlsx).'];
         }
 
         $ids = array_keys($registros);
@@ -79,7 +80,7 @@ class ImportadorBiometrico
         } catch (\Throwable $e) {
             report($e);
 
-            return ['error' => 'No se pudo leer el archivo. Verifica que sea el reporte original del biométrico.'] + $cont;
+            return ['error' => 'No se pudo leer el archivo. Verifica que sea el archivo original del reloj (.dat) o el reporte en Excel.'] + $cont;
         }
 
         $personal = Personal_ies::withTrashed()->whereIn('id', array_keys($registros))->get()->keyBy('id');
@@ -240,9 +241,80 @@ class ImportadorBiometrico
     // ── Lectura del Excel ────────────────────────────────────────────────────
 
     /**
+     * Detecta el tipo por el contenido (no por la extensión): Excel (.xls/.xlsx) o el registro de
+     * marcaciones en texto que descarga el reloj (.dat / "attlog").
+     *
      * @return array{periodo: array{texto:string, inicio:Carbon, fin:Carbon}, registros: array<int,array<string,array<int,string>>>}
      */
     private function leer(string $ruta): array
+    {
+        $inicio = (string) @file_get_contents($ruta, false, null, 0, 4);
+
+        return str_starts_with($inicio, 'PK') || str_starts_with($inicio, "\xD0\xCF\x11\xE0")
+            ? $this->leerExcel($ruta)
+            : $this->leerAttlog($ruta);
+    }
+
+    /**
+     * Archivo de texto del reloj: una marcación por línea → "ID<tab>2026-08-29 11:17:31<tab>…".
+     * Solo importan el ID y la fecha/hora; el resto de columnas (estado, verificación) se ignora.
+     *
+     * @return array{periodo: array{texto:string, inicio:Carbon, fin:Carbon}, registros: array<int,array<string,array<int,string>>>}
+     */
+    private function leerAttlog(string $ruta): array
+    {
+        $resultado = [];
+        $minimo = $maximo = null;
+
+        $gestor = @fopen($ruta, 'r');
+        if (! $gestor) {
+            throw new \RuntimeException('No se pudo abrir el archivo.');
+        }
+
+        try {
+            while (($linea = fgets($gestor)) !== false) {
+                if (! preg_match('/^\s*(\d+)\s+(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2}):\d{2}/', ltrim($linea, "\xEF\xBB\xBF"), $m)) {
+                    continue;
+                }
+
+                $id = (int) $m[1];
+                if ($id <= 0 || ! checkdate((int) $m[3], (int) $m[4], (int) $m[2])) {
+                    continue;
+                }
+
+                $fecha = "{$m[2]}-{$m[3]}-{$m[4]}";
+                $resultado[$id][$fecha][] = $m[5];
+                $minimo = $minimo === null || $fecha < $minimo ? $fecha : $minimo;
+                $maximo = $maximo === null || $fecha > $maximo ? $fecha : $maximo;
+            }
+        } finally {
+            fclose($gestor);
+        }
+
+        if ($resultado === []) {
+            throw new \RuntimeException('El archivo no tiene marcaciones reconocibles. Usa el archivo .dat (attlog) del reloj o el reporte de asistencia en Excel (.xls / .xlsx).');
+        }
+
+        foreach ($resultado as &$dias) {
+            foreach ($dias as &$tiempos) {
+                $tiempos = array_values(array_unique($tiempos));
+                sort($tiempos);
+            }
+            ksort($dias);
+        }
+        unset($dias, $tiempos);
+        ksort($resultado);
+
+        return [
+            'periodo' => ['texto' => "{$minimo} ~ {$maximo}", 'inicio' => Carbon::parse($minimo)->startOfDay(), 'fin' => Carbon::parse($maximo)->startOfDay()],
+            'registros' => $resultado,
+        ];
+    }
+
+    /**
+     * @return array{periodo: array{texto:string, inicio:Carbon, fin:Carbon}, registros: array<int,array<string,array<int,string>>>}
+     */
+    private function leerExcel(string $ruta): array
     {
         $tipo = IOFactory::identify($ruta, [IOFactory::READER_XLS, IOFactory::READER_XLSX]);
         $lector = IOFactory::createReader($tipo);

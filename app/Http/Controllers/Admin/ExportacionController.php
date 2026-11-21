@@ -29,8 +29,7 @@ class ExportacionController extends Controller
             }))
             ->when($request->tipo, fn ($q, $t) => $q->where('tipo_personal', $t))
             ->when($request->filled('activo'), fn ($q) => $q->where('activo', (bool) $request->activo))
-            ->orderBy('apellido_paterno')
-            ->orderBy('nombres')
+            ->orderBy('id')
             ->get();
 
         $cabecera = ['ID', 'DNI', 'Apellido paterno', 'Apellido materno', 'Nombres', 'Tipo', 'Cargo', 'Teléfono', 'Fecha de ingreso', 'Estado'];
