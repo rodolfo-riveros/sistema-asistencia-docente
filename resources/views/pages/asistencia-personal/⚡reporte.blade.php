@@ -1,8 +1,7 @@
 <?php
 
-use App\Models\HorarioPersonals;
-use App\Models\Personal_ies;
-use Carbon\Carbon;
+use App\Services\ReporteAsistenciaCalendario;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -16,10 +15,6 @@ new #[Title('Reporte de asistencia')] class extends Component {
     public string $personal_id = '';
 
     public bool $mostrandoVista = false;
-
-    public array $datosReporte = [];
-
-    public array $resumenReporte = [];
 
     public array $tipos = [
         'docente' => 'Docente',
@@ -44,152 +39,60 @@ new #[Title('Reporte de asistencia')] class extends Component {
             'fecha_fin' => 'required|date|after_or_equal:fecha_inicio',
         ]);
 
-        $query = Personal_ies::query()
-            ->with([
-                'asistencias' => fn ($q) => $q
-                    ->whereBetween('fecha', [$this->fecha_inicio, $this->fecha_fin])
-                    ->orderBy('fecha'),
-                'horarios' => fn ($q) => $q->activos()->orderBy('dia_semana'),
-            ])
-            ->where('activo', true)
-            ->when($this->tipo_personal, fn ($q) => $q->where('tipo_personal', $this->tipo_personal))
-            ->when($this->personal_id, fn ($q) => $q->where('id', $this->personal_id))
-            ->orderBy('tipo_personal')
-            ->orderBy('apellido_paterno');
+        if (\Carbon\Carbon::parse($this->fecha_inicio)->diffInDays($this->fecha_fin) >= 366) {
+            $this->addError('fecha_fin', __('El período no puede superar un año.'));
 
-        $listaPersonal = $query->get();
-
-        $diasRango = collect(\Carbon\CarbonPeriod::create($this->fecha_inicio, $this->fecha_fin))
-            ->map(fn ($d) => $d->format('Y-m-d'))
-            ->values()
-            ->toArray();
-
-        $this->datosReporte = [];
-        $totalTardanzas = $totalFaltas = $totalJustificados = $totalPresentes = 0;
-
-        foreach ($listaPersonal as $personal) {
-            $filas = [];
-            $pTardanzas = $pFaltas = $pJustificados = $pPresentes = $pMinutosTarde = 0;
-
-            foreach ($diasRango as $fecha) {
-                $diaSemana = (int) Carbon::parse($fecha)->isoWeekday();
-                $horarioDia = $personal->getHorarioParaDia($diaSemana);
-
-                if (! $horarioDia) {
-                    continue;
-                }
-
-                $asistencia = $personal->asistencias
-                    ->firstWhere(fn ($a) => $a->fecha->format('Y-m-d') === $fecha);
-
-                $estadoEntrada = $asistencia?->estado_entrada ?? 'sin_registro';
-
-                $minutosTardanza = 0;
-                if ($asistencia && $asistencia->hora_entrada_maniana && $estadoEntrada === 'tarde') {
-                    $horaOficial = Carbon::parse("{$fecha} {$horarioDia->hora_entrada}");
-                    $horaReal = Carbon::parse("{$fecha} {$asistencia->hora_entrada_maniana}");
-                    $minutosTardanza = max(0, (int) $horaOficial->diffInMinutes($horaReal, false));
-                }
-
-                $filas[] = [
-                    'fecha' => $fecha,
-                    'dia_label' => Carbon::parse($fecha)->locale('es')->isoFormat('ddd D MMM'),
-                    'hora_entrada' => $asistencia?->hora_entrada_maniana ? Carbon::parse($asistencia->hora_entrada_maniana)->format('H:i') : null,
-                    'hora_salida' => $asistencia?->hora_salida_tarde ? Carbon::parse($asistencia->hora_salida_tarde)->format('H:i') : null,
-                    'hora_oficial_entrada' => substr($horarioDia->hora_entrada, 0, 5),
-                    'estado' => $estadoEntrada,
-                    'minutos_tardanza' => $minutosTardanza,
-                    'observacion' => $asistencia?->observacion,
-                ];
-
-                match ($estadoEntrada) {
-                    'presente' => $pPresentes++,
-                    'tarde' => ($pTardanzas++ && ($pMinutosTarde += $minutosTardanza)),
-                    'ausente' => $pFaltas++,
-                    'justificado' => $pJustificados++,
-                    default => null,
-                };
-            }
-
-            if (empty($filas)) {
-                continue;
-            }
-
-            $totalTardanzas += $pTardanzas;
-            $totalFaltas += $pFaltas;
-            $totalJustificados += $pJustificados;
-            $totalPresentes += $pPresentes;
-
-            $horarioSemanal = $personal->horarios->map(fn ($h) => [
-                'dia' => HorarioPersonals::DIAS[$h->dia_semana] ?? $h->dia_semana,
-                'entrada' => substr($h->hora_entrada, 0, 5),
-                'salida_manana' => $h->hora_salida_maniana ? substr($h->hora_salida_maniana, 0, 5) : null,
-                'entrada_tarde' => $h->hora_entrada_tarde ? substr($h->hora_entrada_tarde, 0, 5) : null,
-                'salida' => substr($h->hora_salida, 0, 5),
-                'tolerancia' => $h->tolerancia_minutos,
-            ])->values()->toArray();
-
-            $this->datosReporte[] = [
-                'personal' => $personal->nombre_completo,
-                'dni' => $personal->dni,
-                'tipo' => $personal->tipo_personal_label,
-                'cargo' => $personal->cargo,
-                'telefono' => $personal->telefono,
-                'fecha_ingreso' => $personal->fecha_ingreso?->locale('es')->isoFormat('D MMM YYYY'),
-                'personal_id' => $personal->id,
-                'horarios' => $horarioSemanal,
-                'filas' => $filas,
-                'resumen' => [
-                    'presentes' => $pPresentes,
-                    'tardanzas' => $pTardanzas,
-                    'faltas' => $pFaltas,
-                    'justificados' => $pJustificados,
-                    'sin_registro' => count($filas) - $pPresentes - $pTardanzas - $pFaltas - $pJustificados,
-                    'min_tardanza' => $pMinutosTarde,
-                    'total_dias' => count($filas),
-                ],
-            ];
+            return;
         }
 
-        $this->resumenReporte = [
-            'total_personal' => count($this->datosReporte),
-            'total_presentes' => $totalPresentes,
-            'total_tardanzas' => $totalTardanzas,
-            'total_faltas' => $totalFaltas,
-            'total_justificados' => $totalJustificados,
-            'rango' => Carbon::parse($this->fecha_inicio)->locale('es')->isoFormat('D MMM YYYY')
-                .' al '
-                .Carbon::parse($this->fecha_fin)->locale('es')->isoFormat('D MMM YYYY'),
-        ];
-
+        unset($this->reporte);
         $this->mostrandoVista = true;
+    }
+
+    /** Mismos datos que usan el Excel y el PDF: lo que ves en pantalla es lo que se descarga. */
+    #[Computed]
+    public function reporte(): array
+    {
+        abort_unless(auth()->user()->can('reportes.ver'), 403);
+
+        return app(ReporteAsistenciaCalendario::class)->generar(
+            $this->fecha_inicio,
+            $this->fecha_fin,
+            $this->tipo_personal ?: null,
+            $this->personal_id !== '' ? (int) $this->personal_id : null,
+        );
     }
 
     public function limpiar(): void
     {
         $this->mostrandoVista = false;
-        $this->datosReporte = [];
-        $this->resumenReporte = [];
+        unset($this->reporte);
+    }
+
+    /** @return array<string,string> */
+    private function parametros(): array
+    {
+        return array_filter([
+            'fecha_inicio' => $this->fecha_inicio,
+            'fecha_fin' => $this->fecha_fin,
+            'tipo_personal' => $this->tipo_personal,
+            'personal_id' => $this->personal_id,
+        ], fn ($v) => $v !== '');
     }
 
     public function getExportUrlProperty(): string
     {
-        return route('reporte-asistencia-personal.exportar', [
-            'fecha_inicio' => $this->fecha_inicio,
-            'fecha_fin' => $this->fecha_fin,
-            'tipo_personal' => $this->tipo_personal,
-            'personal_id' => $this->personal_id,
-        ]);
+        return route('reporte-asistencia-personal.exportar', $this->parametros());
     }
 
     public function getPdfUrlProperty(): string
     {
-        return route('reporte-asistencia-personal.pdf', [
-            'fecha_inicio' => $this->fecha_inicio,
-            'fecha_fin' => $this->fecha_fin,
-            'tipo_personal' => $this->tipo_personal,
-            'personal_id' => $this->personal_id,
-        ]);
+        return route('reporte-asistencia-personal.pdf', $this->parametros());
+    }
+
+    public function getPdfPersonasUrlProperty(): string
+    {
+        return route('reporte-asistencia-personal.pdf', $this->parametros() + ['formato' => 'personas']);
     }
 }; ?>
 
@@ -259,15 +162,7 @@ new #[Title('Reporte de asistencia')] class extends Component {
                         <span wire:loading wire:target="generarReporte">{{ __('Generando...') }}</span>
                     </button>
                     @if ($mostrandoVista)
-                        <a href="{{ $this->exportUrl }}" title="{{ __('Descarga masiva (Excel)') }}"
-                           class="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition flex items-center justify-center gap-1.5">
-                            <flux:icon.arrow-down-tray class="w-5 h-5" />
-                            <span class="text-sm font-semibold">{{ __('Excel') }}</span>
-                        </a>
-                        <a href="{{ $this->pdfUrl }}" target="_blank" title="{{ __('Abrir para imprimir') }}"
-                           class="px-3 py-2.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 rounded-lg transition flex items-center justify-center">
-                            <flux:icon.printer class="w-5 h-5" />
-                        </a>
+
                         <button wire:click="limpiar" type="button" title="{{ __('Limpiar') }}"
                                 class="px-3 py-2.5 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 rounded-lg transition flex items-center justify-center">
                             <flux:icon.x-mark class="w-5 h-5" />
@@ -278,17 +173,52 @@ new #[Title('Reporte de asistencia')] class extends Component {
         </div>
 
         @if ($mostrandoVista)
-            <p class="text-sm text-zinc-500 dark:text-zinc-400 mb-4">{{ $resumenReporte['rango'] }}</p>
+            @php
+                $reporte = $this->reporte;
+                $tot = $reporte['totales'];
+                $claseEstado = [
+                    'presente' => 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+                    'tarde' => 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+                    'ausente' => 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+                    'justificado' => 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+                    'sin_registro' => 'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300',
+                    'libre' => 'bg-zinc-100 dark:bg-zinc-800',
+                    'futuro' => 'bg-zinc-100 dark:bg-zinc-800',
+                    'pendiente' => 'bg-zinc-100 dark:bg-zinc-800',
+                ];
+            @endphp
+
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <p class="text-sm text-zinc-500 dark:text-zinc-400">{{ $reporte['rango'] }}</p>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">{{ __('Descargar:') }}</span>
+                    <a href="{{ $this->exportUrl }}" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition"
+                       title="{{ __('Excel en formato calendario: una hoja por mes, resumen y detalle') }}">
+                        <flux:icon.table-cells class="size-4" /> {{ __('Excel (calendario)') }}
+                    </a>
+                    <a href="{{ $this->pdfUrl }}" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-sm font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-700 transition"
+                       title="{{ __('PDF con todo el personal en un calendario por mes') }}">
+                        <flux:icon.document-text class="size-4 text-red-500" /> {{ __('PDF calendario') }}
+                    </a>
+                    <a href="{{ $this->pdfPersonasUrl }}" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-sm font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-700 transition"
+                       title="{{ __('PDF con una hoja por persona y su calendario del mes') }}">
+                        <flux:icon.users class="size-4 text-red-500" /> {{ __('PDF por persona') }}
+                    </a>
+                </div>
+            </div>
 
             {{-- Resumen general --}}
-            <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+            <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4 mb-6">
                 @php
                     $reportStats = [
-                        ['label' => __('Personal'), 'value' => $resumenReporte['total_personal'], 'class' => 'text-zinc-900 dark:text-white'],
-                        ['label' => __('Presentes'), 'value' => $resumenReporte['total_presentes'], 'class' => 'text-green-600 dark:text-green-400'],
-                        ['label' => __('Tardanzas'), 'value' => $resumenReporte['total_tardanzas'], 'class' => 'text-yellow-600 dark:text-yellow-400'],
-                        ['label' => __('Faltas'), 'value' => $resumenReporte['total_faltas'], 'class' => 'text-red-600 dark:text-red-400'],
-                        ['label' => __('Justificados'), 'value' => $resumenReporte['total_justificados'], 'class' => 'text-blue-600 dark:text-blue-400'],
+                        ['label' => __('Personal'), 'value' => $tot['personal'], 'class' => 'text-zinc-900 dark:text-white'],
+                        ['label' => __('Presentes'), 'value' => $tot['presentes'], 'class' => 'text-green-600 dark:text-green-400'],
+                        ['label' => __('Tardanzas'), 'value' => $tot['tardanzas'], 'class' => 'text-yellow-600 dark:text-yellow-400'],
+                        ['label' => __('Tiempo de tardanza'), 'value' => \App\Support\Tiempo::formato($tot['min_tardanza'], '—'), 'class' => 'text-amber-700 dark:text-amber-400 !text-xl'],
+                        ['label' => __('Faltas'), 'value' => $tot['faltas'], 'class' => 'text-red-600 dark:text-red-400'],
+                        ['label' => __('Justificados'), 'value' => $tot['justificados'], 'class' => 'text-blue-600 dark:text-blue-400'],
+                        ['label' => __('% Asistencia'), 'value' => $tot['porcentaje'] === null ? 'â' : rtrim(rtrim(number_format($tot['porcentaje'], 1), '0'), '.').'%', 'class' => 'text-emerald-600 dark:text-emerald-400'],
                     ];
                 @endphp
                 @foreach ($reportStats as $stat)
@@ -299,9 +229,84 @@ new #[Title('Reporte de asistencia')] class extends Component {
                 @endforeach
             </div>
 
+            {{-- Calendario general (igual al Excel y al PDF) --}}
+            @foreach ($reporte['meses'] as $mes)
+                <div class="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm mb-6 overflow-hidden" wire:key="mes-{{ $mes['clave'] }}">
+                    <div class="px-4 py-3 bg-gradient-to-r from-emerald-700 to-green-500 text-white text-sm font-semibold">{{ $mes['titulo'] }}</div>
+                    <div class="overflow-x-auto">
+                        <table class="text-[11px] border-collapse min-w-full">
+                            <thead>
+                                <tr class="bg-zinc-50 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
+                                    <th class="sticky left-0 z-10 bg-zinc-50 dark:bg-zinc-800 px-3 py-2 text-left font-semibold min-w-52" rowspan="2">{{ __('Personal') }}</th>
+                                    @foreach ($mes['dias'] as $d)
+                                        <th class="px-0.5 pt-1.5 font-medium w-7 min-w-7 {{ $d['finde'] ? 'text-zinc-400' : '' }}">{{ $d['letra'] }}</th>
+                                    @endforeach
+                                    <th class="px-2 font-semibold" rowspan="2">{{ __('Asist.') }}</th>
+                                    <th class="px-2 font-semibold" rowspan="2">{{ __('Tard.') }}</th>
+                                    <th class="px-2 font-semibold whitespace-nowrap" rowspan="2" title="{{ __('Tiempo total de tardanza (a partir de 60 min se expresa en horas)') }}">{{ __('Tiempo tarde') }}</th>
+                                    <th class="px-2 font-semibold" rowspan="2">{{ __('Faltas') }}</th>
+                                    <th class="px-2 font-semibold" rowspan="2">%</th>
+                                </tr>
+                                <tr class="bg-zinc-50 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400">
+                                    @foreach ($mes['dias'] as $d)
+                                        <th class="px-0.5 pb-1.5 font-semibold {{ $d['finde'] ? 'text-zinc-400' : '' }}">{{ $d['dia'] }}</th>
+                                    @endforeach
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($reporte['personas'] as $persona)
+                                    @php
+                                        $cnt = ['presente' => 0, 'tarde' => 0, 'ausente' => 0, 'sin_registro' => 0];
+                                        $minMes = 0;
+                                        foreach ($mes['dias'] as $d) {
+                                            $e = $persona['celdas'][$d['fecha']]['estado'] ?? 'libre';
+                                            if (isset($cnt[$e])) { $cnt[$e]++; }
+                                            $minMes += $persona['celdas'][$d['fecha']]['min'] ?? 0;
+                                        }
+                                        $asis = $cnt['presente'] + $cnt['tarde'];
+                                        $baseP = $asis + $cnt['ausente'] + $cnt['sin_registro'];
+                                    @endphp
+                                    <tr class="border-t border-zinc-100 dark:border-zinc-800" wire:key="cal-{{ $mes['clave'] }}-{{ $persona['personal_id'] }}">
+                                        <td class="sticky left-0 z-10 bg-white dark:bg-zinc-900 px-3 py-1.5 whitespace-nowrap">
+                                            <span class="font-mono text-zinc-400 me-1">{{ $persona['personal_id'] }}</span>
+                                            <span class="font-medium text-zinc-800 dark:text-zinc-100">{{ $persona['nombre_lista'] }}</span>
+                                        </td>
+                                        @foreach ($mes['dias'] as $d)
+                                            @php $celda = $persona['celdas'][$d['fecha']] ?? ['estado' => 'libre', 'letra' => '', 'entrada' => null, 'salida' => null, 'min' => 0]; @endphp
+                                            <td class="p-0.5 text-center">
+                                                <div class="h-6 flex items-center justify-center rounded font-bold {{ $claseEstado[$celda['estado']] ?? '' }}"
+                                                     @if ($celda['entrada'] || $celda['salida']) title="{{ \Carbon\Carbon::parse($d['fecha'])->locale('es')->isoFormat('ddd D MMM') }}: {{ $celda['entrada'] ?? '--:--' }} â {{ $celda['salida'] ?? '--:--' }}{{ $celda['min'] ? ' (+'.\App\Support\Tiempo::formato($celda['min']).')' : '' }}" @endif>
+                                                    {{ $celda['letra'] }}
+                                                </div>
+                                            </td>
+                                        @endforeach
+                                        <td class="px-2 text-center font-semibold text-zinc-700 dark:text-zinc-200">{{ $asis }}</td>
+                                        <td class="px-2 text-center font-semibold text-amber-600">{{ $cnt['tarde'] }}</td>
+                                        <td class="px-2 text-center font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">{{ \App\Support\Tiempo::formato($minMes, '—') }}</td>
+                                        <td class="px-2 text-center font-semibold text-red-600">{{ $cnt['ausente'] + $cnt['sin_registro'] }}</td>
+                                        <td class="px-2 text-center font-bold text-zinc-800 dark:text-zinc-100">{{ $baseP > 0 ? round($asis / $baseP * 100).'%' : 'â' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            @endforeach
+
+            <div class="flex flex-wrap gap-x-4 gap-y-1 mb-6 text-xs text-zinc-600 dark:text-zinc-300">
+                <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded flex items-center justify-center font-bold {{ $claseEstado['presente'] }}">P</span>{{ __('Presente') }}</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded flex items-center justify-center font-bold {{ $claseEstado['tarde'] }}">T</span>{{ __('Tardanza') }}</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded flex items-center justify-center font-bold {{ $claseEstado['ausente'] }}">F</span>{{ __('Falta') }}</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded flex items-center justify-center font-bold {{ $claseEstado['justificado'] }}">J</span>{{ __('Justificado') }}</span>
+                <span class="inline-flex items-center gap-1.5"><span class="px-1 h-5 rounded flex items-center justify-center font-bold text-[10px] {{ $claseEstado['sin_registro'] }}">SR</span>{{ __('Sin registro de marcaciÃ³n') }}</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded {{ $claseEstado['libre'] }}"></span>{{ __('Sin horario / dÃ­a libre') }}</span>
+            </div>
+
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400 mb-3">{{ __('Detalle por persona') }}</h2>
+
             {{-- Bloques por persona --}}
             <div class="space-y-4">
-                @forelse ($datosReporte as $persona)
+                @forelse ($reporte['personas'] as $persona)
                     @php
                         $r = $persona['resumen'];
                         $totalDias = max($r['total_dias'], 1);
@@ -374,7 +379,7 @@ new #[Title('Reporte de asistencia')] class extends Component {
                                         <th class="px-4 py-2 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{{ __('Hora oficial') }}</th>
                                         <th class="px-4 py-2 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{{ __('Entrada') }}</th>
                                         <th class="px-4 py-2 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{{ __('Estado') }}</th>
-                                        <th class="px-4 py-2 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{{ __('Tardanza (min)') }}</th>
+                                        <th class="px-4 py-2 text-left text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">{{ __('Tardanza') }}</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -395,7 +400,7 @@ new #[Title('Reporte de asistencia')] class extends Component {
                                                     {{ ucfirst(str_replace('_', ' ', $fila['estado'])) }}
                                                 </span>
                                             </td>
-                                            <td class="px-4 py-2 text-red-600 dark:text-red-400 font-semibold text-xs">{{ $fila['minutos_tardanza'] ?: '—' }}</td>
+                                            <td class="px-4 py-2 text-red-600 dark:text-red-400 font-semibold text-xs">{{ \App\Support\Tiempo::formato($fila['minutos_tardanza'], '—') }}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>

@@ -102,3 +102,7 @@ select:focus[data-flux-control] {
 [class*="bg-[var(--color-accent)]"]:hover:not(:disabled) {
     filter: brightness(1.06);
 }
+
+[x-cloak] {
+    display: none !important;
+}

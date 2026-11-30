@@ -34,7 +34,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::livewire('asistencia-personal/reporte', 'pages::asistencia-personal.reporte')->name('asistencia-personal.reporte');
         Route::get('asistencia-personal/reporte/pdf', [ReporteAsistenciaPersonalController::class, 'pdf'])
             ->name('reporte-asistencia-personal.pdf');
-        Route::get('asistencia-personal/reporte/exportar', [ExportacionController::class, 'asistencia'])
+        Route::get('asistencia-personal/reporte/exportar', [ReporteAsistenciaPersonalController::class, 'excel'])
             ->name('reporte-asistencia-personal.exportar');
     });
 

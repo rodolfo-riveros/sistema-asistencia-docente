@@ -39,7 +39,7 @@ new #[Title('Panel')] class extends Component {
     }
 }; ?>
 
-<div wire:poll.120s class="space-y-6">
+<div wire:poll.120s x-data="{ tab: 'decisiones', verTodas: false }" class="space-y-5 min-w-0">
     @php
         $usuario = auth()->user();
         $verStats = $usuario->can('asistencia.ver');
@@ -179,19 +179,34 @@ new #[Title('Panel')] class extends Component {
 
                     <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-4">
                         <span class="text-xs font-medium text-zinc-500 dark:text-zinc-400">{{ __('Tiempo perdido por tardanzas') }}</span>
-                        <div class="mt-2 flex items-baseline gap-1">
-                            <span class="text-3xl font-bold tabular-nums leading-none text-zinc-900 dark:text-white">{{ $k['horas_perdidas'] }}</span>
-                            <span class="text-sm text-zinc-500">h</span>
+                        <div class="mt-2">
+                            <span class="text-3xl font-bold tabular-nums leading-none text-zinc-900 dark:text-white">{{ \App\Support\Tiempo::formato($k['minutos_perdidos']) }}</span>
                         </div>
-                        <div class="text-xs text-zinc-500 dark:text-zinc-400 mt-3">{{ __('Promedio de :n min por tardanza', ['n' => $k['promedio_tarde']]) }}</div>
+                        <div class="text-xs text-zinc-500 dark:text-zinc-400 mt-3">{{ __('Promedio de :n por tardanza', ['n' => \App\Support\Tiempo::formato($k['promedio_tarde'])]) }}</div>
                     </div>
                 </div>
             @endif
         </section>
 
         @unless ($p['sin_datos'])
+            {{-- Pestañas: cada vista cabe en pantalla en vez de una página interminable --}}
+            <nav class="flex gap-1 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-1 shadow-sm" role="tablist" aria-label="{{ __('Secciones del panel') }}">
+                @foreach ([
+                    'decisiones' => [__('Decisiones'), 'sparkles'],
+                    'tendencias' => [__('Tendencias'), 'arrow-trending-up'],
+                    'personal' => [__('Por personal'), 'user-group'],
+                    'actividad' => [__('Actividad de hoy'), 'finger-print'],
+                ] as $clave => [$nombreTab, $iconoTab])
+                    <button type="button" role="tab" x-on:click="tab = '{{ $clave }}'" x-bind:aria-selected="tab === '{{ $clave }}'"
+                        x-bind:class="tab === '{{ $clave }}' ? 'bg-emerald-600 text-white shadow-sm' : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+                        class="flex-1 whitespace-nowrap inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition cursor-pointer">
+                        <flux:icon :name="$iconoTab" class="size-4" /> {{ $nombreTab }}
+                    </button>
+                @endforeach
+            </nav>
+
             {{-- Resumen ejecutivo + decisiones --}}
-            <section class="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6" aria-labelledby="decisiones-titulo">
+            <section x-show="tab === 'decisiones'" x-cloak class="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6" aria-labelledby="decisiones-titulo">
                 <div class="xl:col-span-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm">
                     <div class="p-5 border-b border-zinc-100 dark:border-zinc-800">
                         <h2 id="decisiones-titulo" class="text-base font-semibold text-zinc-900 dark:text-white flex items-center gap-2">
@@ -203,7 +218,7 @@ new #[Title('Panel')] class extends Component {
                     <ul class="p-4 space-y-3">
                         @foreach ($p['alertas'] as $alerta)
                             @php $e = $estiloNivel[$alerta['nivel']]; @endphp
-                            <li wire:key="alerta-{{ $loop->index }}" class="rounded-lg border {{ $e['borde'] }} {{ $e['fondo'] }} p-4">
+                            <li wire:key="alerta-{{ $loop->index }}" @if ($loop->index >= 3) x-show="verTodas" x-cloak @endif class="rounded-lg border {{ $e['borde'] }} {{ $e['fondo'] }} p-4">
                                 <div class="flex items-start gap-3">
                                     <flux:icon :name="$e['ic']" class="size-5 mt-0.5 shrink-0 {{ $e['icono'] }}" />
                                     <div class="min-w-0 flex-1">
@@ -232,6 +247,15 @@ new #[Title('Panel')] class extends Component {
                             </li>
                         @endforeach
                     </ul>
+
+                    @if (count($p['alertas']) > 3)
+                        <div class="px-4 pb-4">
+                            <button type="button" x-on:click="verTodas = ! verTodas" class="text-sm font-medium text-emerald-700 dark:text-emerald-300 hover:underline cursor-pointer">
+                                <span x-show="! verTodas">{{ __('Ver las :n alertas restantes', ['n' => count($p['alertas']) - 3]) }}</span>
+                                <span x-show="verTodas" x-cloak>{{ __('Mostrar menos') }}</span>
+                            </button>
+                        </div>
+                    @endif
                 </div>
 
                 {{-- Distribución --}}
@@ -278,7 +302,7 @@ new #[Title('Panel')] class extends Component {
             </section>
 
             {{-- Tendencia + llegada --}}
-            <section class="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6">
+            <section x-show="tab === 'tendencias'" x-cloak class="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6">
                 @php
                     $maxDia = max(1, collect($p['dias'])->max('programados'));
                     $cada = count($p['dias']) > 16 ? 5 : 1;
@@ -344,7 +368,7 @@ new #[Title('Panel')] class extends Component {
             </section>
 
             {{-- Por grupo y por día --}}
-            <section class="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6">
+            <section x-show="tab === 'personal'" x-cloak class="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6">
                 <div class="xl:col-span-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm">
                     <div class="p-5 pb-3">
                         <h2 class="text-base font-semibold text-zinc-900 dark:text-white flex items-center gap-2">
@@ -411,10 +435,10 @@ new #[Title('Panel')] class extends Component {
             </section>
 
             {{-- Rankings --}}
-            <section class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 sm:gap-6">
+            <section x-show="tab === 'personal'" x-cloak class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 sm:gap-6">
                 @foreach ([
                     ['clave' => 'puntuales', 't' => __('Más puntuales'), 'ic' => 'trophy', 'col' => 'text-emerald-500', 'dato' => fn ($x) => rtrim(rtrim(number_format($x['puntualidad'], 1), '0'), '.').'%', 'vacio' => __('Se necesitan al menos 3 asistencias por persona.')],
-                    ['clave' => 'tardanzas', 't' => __('Más tardanzas'), 'ic' => 'clock', 'col' => 'text-amber-500', 'dato' => fn ($x) => $x['tarde'].' · '.$x['minutos_tarde'].' min', 'vacio' => __('Sin tardanzas en el período.')],
+                    ['clave' => 'tardanzas', 't' => __('Más tardanzas'), 'ic' => 'clock', 'col' => 'text-amber-500', 'dato' => fn ($x) => $x['tarde'].' · '.\App\Support\Tiempo::formato($x['minutos_tarde']), 'vacio' => __('Sin tardanzas en el período.')],
                     ['clave' => 'inasistencias', 't' => __('Más inasistencias'), 'ic' => 'x-circle', 'col' => 'text-red-500', 'dato' => fn ($x) => $x['inasistencias'].' '.__('día(s)'), 'vacio' => __('Sin inasistencias en el período.')],
                 ] as $r)
                     <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-5">
@@ -442,7 +466,7 @@ new #[Title('Panel')] class extends Component {
         @endunless
 
         {{-- Marcaciones y accesos --}}
-        <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <section x-show="tab === 'actividad' || {{ $p['sin_datos'] ? 'true' : 'false' }}" x-cloak class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
             <div class="lg:col-span-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-5">
                 <h2 class="text-base font-semibold text-zinc-900 dark:text-white mb-3 flex items-center gap-2">
                     <flux:icon.finger-print class="size-5 text-emerald-500" /> {{ __('Últimas marcaciones de hoy') }}

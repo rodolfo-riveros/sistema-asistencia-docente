@@ -363,7 +363,7 @@ class AsistenciaPersonalBiometricoController extends Controller
                 'success' => true,
                 'message' => $estado === 'presente'
                     ? '✓ Entrada registrada — Puntual.'
-                    : "✓ Entrada registrada — Tardanza de {$minsTardanza} min.",
+                    : '✓ Entrada registrada — Tardanza de '.\App\Support\Tiempo::formato($minsTardanza).'.',
                 'data' => array_merge([
                     'tipo_registro' => 'entrada',
                     'personal' => $personal->nombre_completo,
@@ -461,7 +461,7 @@ class AsistenciaPersonalBiometricoController extends Controller
                 'success' => true,
                 'message' => $estado === 'presente'
                     ? '✓ Entrada tarde registrada — Puntual.'
-                    : "✓ Entrada tarde registrada — Tardanza de {$minsTardanza} min.",
+                    : '✓ Entrada tarde registrada — Tardanza de '.\App\Support\Tiempo::formato($minsTardanza).'.',
                 'data' => array_merge([
                     'tipo_registro' => 'entrada_tarde',
                     'personal' => $personal->nombre_completo,

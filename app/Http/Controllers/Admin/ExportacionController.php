@@ -6,8 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\HorarioPersonals;
 use App\Models\Personal_ies;
 use App\Services\ImportadorPersonal;
-use Carbon\Carbon;
-use Carbon\CarbonPeriod;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -73,78 +71,6 @@ class ExportacionController extends Controller
         });
     }
 
-    /** Asistencia detallada día por día (todo el personal con horario) en un rango de fechas. */
-    public function asistencia(Request $request): StreamedResponse
-    {
-        $request->validate([
-            'fecha_inicio' => 'required|date',
-            'fecha_fin' => 'required|date|after_or_equal:fecha_inicio',
-        ]);
-
-        $inicio = $request->fecha_inicio;
-        $fin = $request->fecha_fin;
-
-        $personal = Personal_ies::query()
-            ->with([
-                'asistencias' => fn ($q) => $q->whereBetween('fecha', [$inicio, $fin]),
-                'horarios' => fn ($q) => $q->activos(),
-            ])
-            ->where('activo', true)
-            ->when($request->tipo_personal, fn ($q, $t) => $q->where('tipo_personal', $t))
-            ->when($request->personal_id, fn ($q, $id) => $q->where('id', $id))
-            ->orderBy('apellido_paterno')
-            ->orderBy('nombres')
-            ->get();
-
-        $dias = collect(CarbonPeriod::create($inicio, $fin))->map(fn ($d) => $d->format('Y-m-d'));
-
-        $cabecera = [
-            'Fecha', 'Día', 'DNI', 'Personal', 'Tipo', 'Cargo', 'Horario oficial',
-            'Estado', 'Entrada mañana', 'Salida mañana', 'Entrada tarde', 'Salida tarde',
-            'Min. tardanza', 'Observación',
-        ];
-
-        return $this->csv("asistencia-{$inicio}-al-{$fin}.csv", $cabecera, function () use ($personal, $dias) {
-            foreach ($dias as $fecha) {
-                $carbon = Carbon::parse($fecha);
-
-                foreach ($personal as $p) {
-                    $horario = $p->horarios->firstWhere('dia_semana', $carbon->isoWeekday());
-                    if (! $horario) {
-                        continue;
-                    }
-
-                    $a = $p->asistencias->first(fn ($x) => $x->fecha->format('Y-m-d') === $fecha);
-                    $estado = $a?->estado_entrada ?? 'sin_registro';
-
-                    $tardanza = '';
-                    if ($a?->hora_entrada_maniana && $estado === 'tarde') {
-                        $oficial = Carbon::parse("{$fecha} {$horario->hora_entrada}");
-                        $real = Carbon::parse("{$fecha} {$a->hora_entrada_maniana}");
-                        $tardanza = max(0, (int) $oficial->diffInMinutes($real, false));
-                    }
-
-                    yield [
-                        $carbon->format('d/m/Y'),
-                        ucfirst($carbon->locale('es')->isoFormat('dddd')),
-                        $p->dni,
-                        $p->nombre_completo,
-                        $p->tipo_personal_label,
-                        $p->cargo,
-                        $this->textoHorario($horario),
-                        ucfirst(str_replace('_', ' ', $estado)),
-                        $this->hora($a?->hora_entrada_maniana),
-                        $this->hora($a?->hora_salida_maniana),
-                        $this->hora($a?->hora_entrada_tarde),
-                        $this->hora($a?->hora_salida_tarde),
-                        $tardanza,
-                        $a?->observacion,
-                    ];
-                }
-            }
-        });
-    }
-
     private function textoHorario(HorarioPersonals $h): string
     {
         $entrada = substr($h->hora_entrada, 0, 5);
@@ -155,11 +81,6 @@ class ExportacionController extends Controller
         }
 
         return $entrada.'-'.$salida;
-    }
-
-    private function hora(?string $valor): string
-    {
-        return $valor ? substr($valor, 0, 5) : '';
     }
 
     private function csv(string $nombre, array $cabecera, callable $filas): StreamedResponse

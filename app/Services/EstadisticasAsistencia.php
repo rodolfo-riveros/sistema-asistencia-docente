@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Asistencia_personals;
 use App\Models\HorarioPersonals;
 use App\Models\Personal_ies;
+use App\Support\Tiempo;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -345,6 +346,7 @@ class EstadisticasAsistencia
             'inasistencias' => $t['ausente'] + $t['sin_registro'],
             'promedio_tarde' => $t['tarde'] > 0 ? (int) round($t['minutos_tarde'] / $t['tarde']) : 0,
             'horas_perdidas' => round($t['minutos_tarde'] / 60, 1),
+            'minutos_perdidos' => (int) $t['minutos_tarde'],
         ];
     }
 
@@ -479,7 +481,7 @@ class EstadisticasAsistencia
             $a[] = $this->alerta('advertencia', $recurrentes->count().' persona(s) con tardanza recurrente',
                 'Llegaron tarde en al menos 3 días y en un cuarto o más de sus asistencias del período. Conviene conversar con ellos o revisar si su horario es adecuado.',
                 ['clave' => 'reporte', 'texto' => 'Ver reporte detallado'],
-                $recurrentes->take(5)->map(fn ($p) => "{$p['nombre']} — {$p['tarde']} tardanzas ({$p['minutos_tarde']} min)")->values()->all());
+                $recurrentes->take(5)->map(fn ($p) => "{$p['nombre']} — {$p['tarde']} tardanzas (".Tiempo::formato($p['minutos_tarde']).")")->values()->all());
         }
 
         // 4. Inasistencias acumuladas.
@@ -501,7 +503,7 @@ class EstadisticasAsistencia
 
         if ($kpis['puntualidad'] !== null && $kpis['puntualidad'] < self::META_PUNTUALIDAD) {
             $a[] = $this->alerta('advertencia', 'La puntualidad está por debajo de la meta ('.$this->pct(self::META_PUNTUALIDAD).')',
-                "Puntualidad actual: {$this->pct($kpis['puntualidad'])}. Se perdieron {$kpis['horas_perdidas']} horas por tardanzas (promedio {$kpis['promedio_tarde']} min por tardanza).", null);
+                "Puntualidad actual: {$this->pct($kpis['puntualidad'])}. Se perdieron ".Tiempo::formato($kpis['minutos_perdidos'])." por tardanzas (promedio ".Tiempo::formato($kpis['promedio_tarde'])." por tardanza).", null);
         }
 
         // 6. Tendencia contra el período anterior.
@@ -574,7 +576,7 @@ class EstadisticasAsistencia
         }
 
         $texto .= ". La puntualidad fue {$this->pct($k['puntualidad'])}";
-        $texto .= $t['tarde'] > 0 ? " con {$t['tarde']} tardanzas (promedio {$k['promedio_tarde']} min; {$k['horas_perdidas']} h perdidas)" : ' sin tardanzas';
+        $texto .= $t['tarde'] > 0 ? " con {$t['tarde']} tardanzas (promedio ".Tiempo::formato($k['promedio_tarde'])."; ".Tiempo::formato($k['minutos_perdidos'])." perdidas)" : ' sin tardanzas';
         $texto .= $k['inasistencias'] > 0 ? " y {$k['inasistencias']} inasistencias." : ' y sin inasistencias.';
 
         return $texto;
