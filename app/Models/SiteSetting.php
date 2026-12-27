@@ -10,6 +10,24 @@ class SiteSetting extends Model
     protected $fillable = [
         'app_name',
         'logo_path',
+        'telegram_activo',
+        'telegram_token',
+        'telegram_chat_id',
+        'telegram_avisar_tardanzas',
+        'telegram_avisar_faltas',
+        'telegram_solo_docentes',
+        'telegram_espera_falta',
+    ];
+
+    protected $hidden = ['telegram_token'];
+
+    protected $casts = [
+        'telegram_activo' => 'boolean',
+        'telegram_token' => 'encrypted',
+        'telegram_avisar_tardanzas' => 'boolean',
+        'telegram_avisar_faltas' => 'boolean',
+        'telegram_solo_docentes' => 'boolean',
+        'telegram_espera_falta' => 'integer',
     ];
 
     private const CACHE_KEY = 'site-settings.current';
@@ -21,7 +39,7 @@ class SiteSetting extends Model
     {
         $attributes = Cache::rememberForever(
             self::CACHE_KEY,
-            fn () => self::query()->firstOrCreate(['id' => 1])->getAttributes()
+            fn () => self::query()->firstOrCreate(['id' => 1])->refresh()->getAttributes()
         );
 
         return (new self)->newFromBuilder($attributes);

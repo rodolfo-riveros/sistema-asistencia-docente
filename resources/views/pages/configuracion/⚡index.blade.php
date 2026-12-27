@@ -75,7 +75,7 @@ new #[Title('Configuración')] class extends Component {
 <div>
     <div class="mb-6">
         <h1 class="text-2xl font-bold text-zinc-900 dark:text-white tracking-tight">{{ __('Configuración') }}</h1>
-        <p class="text-sm text-zinc-500 dark:text-zinc-300 mt-0.5">{{ __('Personaliza el nombre y el logo del sistema.') }}</p>
+        <p class="text-sm text-zinc-500 dark:text-zinc-300 mt-0.5">{{ __('Personaliza el sistema y los avisos por Telegram.') }}</p>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -131,5 +131,7 @@ new #[Title('Configuración')] class extends Component {
             </div>
             <p class="text-xs text-zinc-400">{{ __('PNG, JPG, WEBP, GIF o SVG. Máximo 2 MB. Se guarda al elegir el archivo. Se recomienda un logo cuadrado.') }}</p>
         </div>
+
+        <livewire:pages::configuracion.telegram />
     </div>
 </div>
